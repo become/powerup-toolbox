@@ -1,5 +1,6 @@
 // Start a local test server on port 18766 before running: node tests/printing.cjs
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const puppeteer = require('puppeteer-core');
 
 (async () => {
@@ -115,6 +116,19 @@ const puppeteer = require('puppeteer-core');
     assert.match(windowsRequests[0].html, /Windows document/);
     assert.equal(await page.evaluate(() => window.__printRequests.length), legacyCount);
     console.log('PASS: Windows printing uses its own authenticated API instead of the macOS bridge');
+    await page.setViewport({ width: 900, height: 700 });
+    await page.evaluate(file => { setDocDirtyState(false); return loadDirectory(file, null, true); }, path.join(__dirname, 'samples', 'demo_page.html'));
+    await page.waitForFunction(() => currentCodePath.endsWith('demo_page.html'));
+    for (const id of ['htmlPreviewBtn', 'htmlBrowserBtn']) {
+      assert.equal(await page.evaluate(id => {
+        const node = document.getElementById(id), rect = node.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        return hit === node || node.contains(hit);
+      }, id), true, id + ' should remain reachable at the minimum Windows window width');
+    }
+    await page.click('#htmlPreviewBtn');
+    assert.equal(await page.evaluate(() => htmlPreviewActive), true);
+    console.log('PASS: HTML preview/browser actions remain clickable at 900px window width');
   } finally {
     await browser.close();
   }

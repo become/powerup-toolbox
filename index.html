@@ -99,11 +99,15 @@
     .btn { padding: 4px 7px; font-size: 11.5px; }
     .btn-group .btn { padding: 4px 6px; }
     .topbar-right { gap: 4px; }
+    .topbar-right .btn span.label-text { display: none; }
   }
   @media (max-width: 1260px) {
     .btn { padding: 4px 6px; font-size: 11px; }
     .btn-group .btn { padding: 3px 5px; }
     .topbar-right .btn span.label-text { display: none; }
+  }
+  @media (max-width: 1100px) {
+    .brand > span:first-of-type, .brand > .app-version-badge, #labelFiles { display: none; }
   }
   .brand {
     font-weight: 800;

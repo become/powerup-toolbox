@@ -36,6 +36,16 @@ async function until(check, label, timeout = 90000) {
     }, 'WebView2 debugging endpoint');
     browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${debugPort}` });
     const page = await until(async () => (await browser.pages()).find(page => page.url().startsWith('http://127.0.0.1:')), 'application page');
+    const clickAction = async selector => {
+      const hit = await page.$eval(selector, node => {
+        const rect = node.getBoundingClientRect();
+        const target = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        return { reachable: target === node || node.contains(target), target: target?.id || target?.tagName,
+          x: rect.x, width: rect.width, viewport: innerWidth };
+      });
+      assert.equal(hit.reachable, true, selector + ' blocked: ' + JSON.stringify(hit));
+      await page.click(selector);
+    };
     await page.waitForFunction(() => window.powerupWindowsPrinting === true && typeof printCurrentDocument === 'function', { timeout: 60000 });
     await page.evaluate(() => { if (typeof closeOnboardingTour === 'function') closeOnboardingTour(true); });
     const html = path.join(directory, '報表 & name#1.html');
@@ -48,15 +58,15 @@ async function until(check, label, timeout = 90000) {
     await page.waitForFunction(expected => currentCodePath.replace(/\\/g, '/').split('/').at(-1) === expected && currentCodeRaw.includes('PRINT_NATIVE_SMOKE'), {}, path.basename(html));
     console.log('PASS: Windows Ctrl+O opens a Unicode path');
 
-    await page.click('#htmlPreviewBtn');
+    await clickAction('#htmlPreviewBtn');
     await page.waitForFunction(() => htmlPreviewActive);
     const embedded = await (await page.$('#htmlPreviewFrame')).contentFrame();
     await embedded.waitForFunction(() => document.getElementById('counter')?.textContent === 'Script rendered');
-    await page.click('#htmlPreviewBtn');
+    await clickAction('#htmlPreviewBtn');
     console.log('PASS: Windows sandboxed HTML preview renders scripts and returns to source');
 
     const opened = page.waitForResponse(response => response.url().endsWith('/api/open-html-browser'));
-    await page.click('#htmlBrowserBtn');
+    await clickAction('#htmlBrowserBtn');
     assert.equal((await (await opened).json()).ok, true);
     const launch = await until(() => events(browserLog).find(event => event.event === 'browser'), 'default browser command');
     assert.match(launch.command[0], /\.exe$/i);
