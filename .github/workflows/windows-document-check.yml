@@ -1,0 +1,45 @@
+name: Windows document actions check
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'windows/**'
+      - 'server.py'
+      - 'index.html'
+      - 'tests/*windows*'
+      - '.github/workflows/windows-document-check.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  documents:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install test dependencies
+        run: |
+          python -m pip install pillow
+          npm ci
+      - name: Document action unit tests
+        run: python tests/test_windows_documents.py
+      - name: Build candidate without publishing
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File windows/build_windows.ps1
+      - name: Native WebView2 document smoke test
+        run: node tests/windows_documents.cjs
+      - name: Upload candidate for Windows manual print verification
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PowerUpToolbox-Windows-document-candidate
+          path: release_win/PowerUpToolbox-portable.zip
+          retention-days: 14

@@ -9486,7 +9486,8 @@
   async function printCurrentDocument() {
     if (!canPrintCurrentDocument()) return showToast("目前檔案不支援列印，請先開啟文件或圖片");
     const bridge = window.webkit?.messageHandlers?.nativeApp;
-    if (!bridge || window.powerupNativePrinting !== true) return showToast("請儲存修改並重新啟動新版 macOS App，以使用列印功能");
+    const windowsPrinting = window.powerupWindowsPrinting === true;
+    if (!windowsPrinting && (!bridge || window.powerupNativePrinting !== true)) return showToast("請儲存修改並重新啟動新版桌面 App，以使用列印功能");
     if (preparingPrint) return;
     preparingPrint = true;
     const item = { ...activeFileObj }, type = currentFileType;
@@ -9510,7 +9511,15 @@
         const content = document.getElementById("mdRendered").innerHTML;
         request.html = await inlinePrintImages(printablePage(item.name, content));
       }
-      bridge.postMessage(request);
+      if (windowsPrinting) {
+        const response = await fetch("/api/print-document", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request)
+        });
+        const result = await response.json();
+        if (!result.ok) throw new Error(result.error || "無法準備列印");
+      } else {
+        bridge.postMessage(request);
+      }
       showToast("🖨️ 正在準備系統列印對話框…");
     } catch (error) {
       showToast("❌ 無法列印：" + (error.message || "無法載入內容"));

@@ -7,13 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release Tag (e.g. win-v2.9.0)'
+        description: 'Release Tag (must match windows/VERSION)'
         required: true
-        default: 'win-v2.9.0'
+        default: 'win-v2.10.0'
       notes:
         description: 'Release Notes'
         required: false
-        default: 'PowerUp Toolbox for Windows v2.9.0'
+        default: 'PowerUp Toolbox for Windows v2.10.0'
 
 permissions:
   contents: write
@@ -42,6 +42,7 @@ jobs:
           $ver = (Get-Content "windows/VERSION" -Raw).Trim()
           $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ github.event.inputs.tag }}" } else { "${{ github.ref_name }}" }
           if (-not $tag) { $tag = "win-v$ver" }
+          if ($tag -ne "win-v$ver") { throw "Release tag must match windows/VERSION: win-v$ver" }
           echo "tag=$tag" >> $env:GITHUB_OUTPUT
           echo "version=$ver" >> $env:GITHUB_OUTPUT
 
@@ -57,7 +58,7 @@ jobs:
           $notes = if ("${{ github.event_name }}" -eq "workflow_dispatch" -and "${{ github.event.inputs.notes }}") {
             "${{ github.event.inputs.notes }}"
           } else {
-            "- 文件內關鍵字即時搜尋：全面支援 Excel、CSV、Word、PDF、Markdown 按 Ctrl+F 即時搜尋字串、高亮標註、跳轉符合項目與計數`n- 零相依 Office 檔案極速解析：內建純 Python 標準庫解析引擎，無須額外套件即可完美開啟 .xlsx / .docx / .pptx`n- 修正前端重複宣告變數問題，確保啟動與開啟檔案順暢無阻`n- 支援文件與程式碼視圖雙指/滾輪縮放"
+            "- Windows 文件列印：Ctrl+P 開啟文件專用預覽與系統列印對話框，支援 HTML、Markdown、Word、PDF、圖片及 CSV／Excel 工作表`n- HTML 網頁預覽與使用系統預設瀏覽器開啟，避免檔案關聯導回工具箱`n- Ctrl+O 輸入完整路徑開檔，Ctrl+W 回清單並保留未儲存修改`n- 原生快捷鍵轉送，支援游標位於 iframe／PDF 內的操作"
           }
           
           $exists = gh release view $tag --repo ${{ github.repository }} 2>$null

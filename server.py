@@ -42,6 +42,7 @@ os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 
 TOOLBOX_DIR = os.path.dirname(os.path.abspath(__file__))
 IS_WINDOWS = sys.platform == "win32"
+WINDOWS_PRINT_HANDLER = None  # Installed by the Windows WebView2 launcher, never by browser documents.
 # Windows PyInstaller frozen build: read-only resources live in sys._MEIPASS,
 # writable data always goes to %LOCALAPPDATA%\PowerUpToolbox
 IS_WIN_FROZEN = IS_WINDOWS and bool(getattr(sys, "frozen", False))
@@ -4304,6 +4305,35 @@ class ToolboxHandler(BaseHTTPRequestHandler):
                 self.send_json({"ok": False, "error": str(e)}, 500)
             return
 
+        if route == "/api/print-document":
+            if not IS_WINDOWS or WINDOWS_PRINT_HANDLER is None:
+                self.send_json({"ok": False, "error": "請在新版 Windows App 中使用列印功能"}, 503)
+                return
+            request = {"title": str(body.get("title") or "文件")[:200]}
+            kind = body.get("kind", "html")
+            if kind in ("pdf", "image"):
+                raw_path = body.get("path")
+                if not isinstance(raw_path, str) or not raw_path.strip():
+                    self.send_json({"ok": False, "error": "未指定列印檔案"}, 400)
+                    return
+                target = safe_fs_path(raw_path)
+                file_type = detect_file_type(target)
+                if not os.path.isfile(target) or file_type != kind:
+                    self.send_json({"ok": False, "error": "找不到可列印的檔案或格式不符"}, 400)
+                    return
+                request.update(kind=kind, path=target)
+            elif kind == "html" and isinstance(body.get("html"), str) and body["html"].strip():
+                request.update(kind="html", html=body["html"])
+            else:
+                self.send_json({"ok": False, "error": "沒有可列印的內容"}, 400)
+                return
+            try:
+                WINDOWS_PRINT_HANDLER(request)
+                self.send_json({"ok": True, "queued": True})
+            except Exception as error:
+                self.send_json({"ok": False, "error": str(error)}, 400)
+            return
+
         if route == "/api/open-html-browser":
             raw_path = body.get("path")
             if not isinstance(raw_path, str) or not raw_path.strip():
@@ -4317,8 +4347,17 @@ class ToolboxHandler(BaseHTTPRequestHandler):
                 self.send_json({"ok": False, "error": "檔案不存在"}, 404)
                 return
             try:
+                if IS_WINDOWS:
+                    try:
+                        from document_actions import open_html_in_browser
+                    except ImportError:
+                        from windows.document_actions import open_html_in_browser
+                    record = os.environ.get("POWERUP_TEST_HTML_BROWSER_LOG") if IS_WIN_FROZEN and os.environ.get("POWERUP_DATA_DIR") else None
+                    open_html_in_browser(path, record_path=record)
+                    self.send_json({"ok": True})
+                    return
                 if sys.platform != "darwin":
-                    raise RuntimeError("此版本的預設瀏覽器開啟功能僅支援 macOS")
+                    raise RuntimeError("此功能需要 Windows 或 macOS 桌面版本")
                 # Use the HTTPS handler, because HTML's file association may be this app.
                 result = _mac_run([DEFAULT_HANDLERS_BIN, "--check-browser"],
                                   capture_output=True, text=True, timeout=10, check=True)

@@ -343,7 +343,10 @@ def open_external(uri):
 
 def install_navigation_lock():
     from webview.platforms import edgechromium as ec
-    orig_ready = ec.EdgeChrome.on_webview_ready
+    edge_class = getattr(ec, "EdgeChrome", None) or getattr(ec, "WinFormsEdgeChrome", None)
+    if edge_class is None:
+        raise RuntimeError("Unsupported pywebview WebView2 adapter")
+    orig_ready = edge_class.on_webview_ready
 
     def on_nav(sender, args):
         try:
@@ -409,13 +412,76 @@ def install_navigation_lock():
                 core.LaunchingExternalUriScheme += on_ext_scheme
             except Exception as e:
                 log("LaunchingExternalUriScheme not available:", repr(e))
+            install_document_actions(self, sender, core)
         orig_ready(self, sender, args)
         log("renderer verified: edgechromium, navigation lock registered, proxy switch present in the browser command line")
         RENDERER_READY.set()
 
-    ec.EdgeChrome.on_webview_ready = ready
-    ec.EdgeChrome.on_new_window_request = on_new_window
+    edge_class.on_webview_ready = ready
+    edge_class.on_new_window_request = on_new_window
     log("navigation lock installed")
+
+
+def install_document_actions(adapter, control, core):
+    import queue
+    import document_actions
+    from System import Action
+    from System.Windows.Forms import Control, Keys, Timer
+    server_mod = sys.modules["server"]
+    jobs = queue.Queue(maxsize=4)
+    forms = []
+    record_path = os.environ.get("POWERUP_TEST_PRINT_LOG") if IS_TEST else None
+
+    def enqueue(request):
+        document = document_actions.PrintDocument(request, DATA_DIR)
+        try:
+            jobs.put_nowait(document)
+        except queue.Full:
+            document.close()
+            raise RuntimeError("列印準備工作過多，請先關閉其他列印視窗")
+
+    def poll(sender, args):
+        try:
+            document = jobs.get_nowait()
+        except queue.Empty:
+            return
+        try:
+            form = document_actions.show_print_preview(document, adapter.form, core.Environment, log, record_path)
+            forms.append(form)
+            def remove(sender, args):
+                if form in forms:
+                    forms.remove(form)
+            form.FormClosed += remove
+        except Exception as exc:
+            document.close()
+            log("print job failed:", repr(exc))
+            core.ExecuteScriptAsync("showToast(" + json.dumps("❌ 無法準備列印：" + str(exc)) + ")")
+
+    timer = Timer()
+    timer.Interval = 150
+    timer.Tick += poll
+    timer.Start()
+    adapter._document_timer = timer
+    adapter._document_forms = forms
+    server_mod.WINDOWS_PRINT_HANDLER = enqueue
+    core.AddScriptToExecuteOnDocumentCreatedAsync("if(window===window.top){window.powerupWindowsPrinting=true;}")
+
+    def accelerator(sender, args):
+        functions = {0x4F: "openPathDialog", 0x57: "closeCurrentFile", 0x50: "printCurrentDocument"}
+        function = functions.get(int(args.VirtualKey))
+        if function and Control.ModifierKeys == Keys.Control and str(args.KeyEventKind) in ("KeyDown", "SystemKeyDown"):
+            args.Handled = True
+            control.BeginInvoke(Action(lambda: core.ExecuteScriptAsync(function + "()")))
+
+    control.CoreWebView2Controller.AcceleratorKeyPressed += accelerator
+
+    def closed(sender, args):
+        server_mod.WINDOWS_PRINT_HANDLER = None
+        timer.Stop()
+        timer.Dispose()
+        while not jobs.empty():
+            jobs.get_nowait().close()
+    adapter.form.FormClosed += closed
 
 
 # ------------------------------------------------------------ window

@@ -22,6 +22,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY_FILES = ["server.py", "local_albums.py", "gphotos.py", "winpath.py", "winshell.py",
             os.path.join("windows", "launcher.py"), os.path.join("windows", "win_support.py"),
+            os.path.join("windows", "document_actions.py"),
             os.path.join("tools", "configure_notarization.py")]
 # inline scripts only: skip <script src=...> and JSON data blocks
 SCRIPT_RE = re.compile(r'<script(?![^>]*\bsrc\s*=)(?![^>]*\btype\s*=\s*"?application/(?:ld\+)?json)[^>]*>(.*?)</script>',

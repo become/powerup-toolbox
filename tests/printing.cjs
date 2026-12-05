@@ -96,6 +96,25 @@ const puppeteer = require('puppeteer-core');
     assert.equal(await page.evaluate(() => window.__printRequests.length), legacyCount);
     assert.match(await page.$eval('#toast', el => el.textContent), /重新啟動/);
     console.log('PASS: older native launcher requests restart instead of silently ignoring print');
+    const windowsRequests = [];
+    await page.setRequestInterception(true);
+    page.on('request', request => {
+      if (request.url().endsWith('/api/print-document')) {
+        windowsRequests.push(JSON.parse(request.postData()));
+        request.respond({ status: 200, contentType: 'application/json', body: '{"ok":true,"queued":true}' });
+      } else request.continue();
+    });
+    await page.evaluate(() => {
+      window.powerupWindowsPrinting = true;
+      currentFileType = 'code';
+      activeFileObj = { path: '/tmp/windows.html', name: 'windows.html' };
+      currentCodePath = '/tmp/windows.html'; currentCodeRaw = '<h1>Windows document</h1>';
+      return printCurrentDocument();
+    });
+    assert.equal(windowsRequests.length, 1);
+    assert.match(windowsRequests[0].html, /Windows document/);
+    assert.equal(await page.evaluate(() => window.__printRequests.length), legacyCount);
+    console.log('PASS: Windows printing uses its own authenticated API instead of the macOS bridge');
   } finally {
     await browser.close();
   }
