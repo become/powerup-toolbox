@@ -426,7 +426,7 @@ def install_document_actions(adapter, control, core):
     import queue
     import document_actions
     from System import Action
-    from System.Windows.Forms import Control, Keys, Timer
+    from System.Windows.Forms import Keys, Timer
     server_mod = sys.modules["server"]
     jobs = queue.Queue(maxsize=4)
     forms = []
@@ -466,14 +466,16 @@ def install_document_actions(adapter, control, core):
     server_mod.WINDOWS_PRINT_HANDLER = enqueue
     core.AddScriptToExecuteOnDocumentCreatedAsync("if(window===window.top){window.powerupWindowsPrinting=true;}")
 
-    def accelerator(sender, args):
-        functions = {0x4F: "openPathDialog", 0x57: "closeCurrentFile", 0x50: "printCurrentDocument"}
-        function = functions.get(int(args.VirtualKey))
-        if function and Control.ModifierKeys == Keys.Control and str(args.KeyEventKind) in ("KeyDown", "SystemKeyDown"):
-            args.Handled = True
-            control.BeginInvoke(Action(lambda: core.ExecuteScriptAsync(function + "()")))
+    def shortcut(sender, args):
+        if args.Control and not args.Alt and not args.Shift:
+            for key, function in ((Keys.O, "openPathDialog"), (Keys.W, "closeCurrentFile"), (Keys.P, "printCurrentDocument")):
+                if args.KeyCode == key:
+                    args.Handled = True
+                    args.SuppressKeyPress = True
+                    control.BeginInvoke(Action(lambda action=function: core.ExecuteScriptAsync(action + "()")))
+                    break
 
-    control.CoreWebView2Controller.AcceleratorKeyPressed += accelerator
+    control.KeyDown += shortcut
 
     def closed(sender, args):
         server_mod.WINDOWS_PRINT_HANDLER = None

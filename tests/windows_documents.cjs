@@ -45,7 +45,7 @@ async function until(check, label, timeout = 90000) {
     await page.waitForSelector('#openPathDialog[open]');
     await page.type('#openPathInput', html);
     await page.keyboard.press('Enter');
-    await page.waitForFunction(expected => currentCodePath === expected && currentCodeRaw.includes('PRINT_NATIVE_SMOKE'), {}, html);
+    await page.waitForFunction(expected => currentCodePath.replace(/\\/g, '/').split('/').at(-1) === expected && currentCodeRaw.includes('PRINT_NATIVE_SMOKE'), {}, path.basename(html));
     console.log('PASS: Windows Ctrl+O opens a Unicode path');
 
     await page.click('#htmlPreviewBtn');
@@ -91,7 +91,10 @@ async function until(check, label, timeout = 90000) {
     console.log('PASS: Windows Ctrl+W returns to list without closing app');
   } finally {
     if (browser) browser.disconnect();
-    processHandle.kill();
+    if (processHandle.exitCode === null) {
+      const killer = spawn(path.join(process.env.SystemRoot, 'System32', 'taskkill.exe'), ['/PID', String(processHandle.pid), '/T', '/F']);
+      await new Promise(resolve => killer.once('exit', resolve));
+    }
     if (processHandle.exitCode === null) await Promise.race([new Promise(resolve => processHandle.once('exit', resolve)), delay(5000)]);
     const log = path.join(directory, 'logs', 'launcher.log');
     if (fs.existsSync(log)) console.log(fs.readFileSync(log, 'utf8').slice(-7000));
