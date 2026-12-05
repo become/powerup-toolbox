@@ -1,6 +1,116 @@
 import Cocoa
 import Foundation
 import WebKit
+import PDFKit
+
+class DocumentPrinter: NSObject, WKNavigationDelegate {
+    weak var window: NSWindow?
+    private var printView: WKWebView?
+    private var timeout: DispatchWorkItem?
+    private var jobTitle = "文件"
+    private(set) var isBusy = false
+
+    func printDocument(_ request: [String: Any]) {
+        guard !isBusy else { return }
+        jobTitle = request["title"] as? String ?? "文件"
+        let info = NSPrintInfo.shared.copy() as! NSPrintInfo
+        info.horizontalPagination = .fit
+        info.verticalPagination = .automatic
+        info.isHorizontallyCentered = true
+        info.isVerticallyCentered = false
+        info.topMargin = 36
+        info.bottomMargin = 36
+        info.leftMargin = 36
+        info.rightMargin = 36
+        isBusy = true
+
+        if let kind = request["kind"] as? String, kind == "pdf" || kind == "image" {
+            guard let path = request["path"] as? String else { fail("未指定列印檔案"); return }
+            if kind == "pdf" {
+                guard let document = PDFDocument(url: URL(fileURLWithPath: path)),
+                      !document.isLocked,
+                      document.allowsPrinting,
+                      let operation = document.printOperation(for: info, scalingMode: .pageScaleToFit, autoRotate: true)
+                else { fail("PDF 無法讀取、已加密或不允許列印"); return }
+                presentPrintOperation(operation)
+            } else {
+                guard let image = NSImage(contentsOfFile: path) else { fail("無法讀取圖片"); return }
+                let view = NSImageView(frame: NSRect(origin: .zero, size: info.imageablePageBounds.size))
+                view.image = image
+                view.imageScaling = .scaleProportionallyUpOrDown
+                presentPrintOperation(NSPrintOperation(view: view, printInfo: info))
+            }
+            isBusy = false
+            return
+        }
+
+        guard let html = request["html"] as? String, !html.isEmpty else { fail("沒有可列印的內容"); return }
+        let configuration = WKWebViewConfiguration()
+        // A document's scripts must not inherit the toolbox's session or native bridge.
+        configuration.websiteDataStore = .nonPersistent()
+        let view = WKWebView(frame: NSRect(x: 0, y: 0, width: 794, height: 1123), configuration: configuration)
+        printView = view
+        view.navigationDelegate = self
+        let deadline = DispatchWorkItem { [weak self] in self?.fail("列印內容載入逾時，請稍後重試") }
+        timeout = deadline
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: deadline)
+        view.loadHTMLString(html, baseURL: nil)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard webView === printView else { return }
+        timeout?.cancel()
+        timeout = nil
+        let ready = """
+        await Promise.race([
+          Promise.all([document.fonts.ready, ...Array.from(document.images, image =>
+            image.complete ? Promise.resolve() : new Promise(resolve => {
+              image.addEventListener('load', resolve, {once: true});
+              image.addEventListener('error', resolve, {once: true});
+            }))]),
+          new Promise(resolve => setTimeout(resolve, 8000))
+        ]);
+        """
+        webView.callAsyncJavaScript(ready, arguments: [:], in: nil, in: .page) { [weak self, weak webView] _ in
+            guard let self = self, let webView = webView, self.printView === webView else { return }
+            let info = NSPrintInfo.shared.copy() as! NSPrintInfo
+            info.horizontalPagination = .fit
+            info.verticalPagination = .automatic
+            info.topMargin = 36; info.bottomMargin = 36
+            info.leftMargin = 36; info.rightMargin = 36
+            self.presentPrintOperation(webView.printOperation(with: info))
+            self.printView = nil
+            self.isBusy = false
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        fail("無法準備列印：\(error.localizedDescription)")
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        fail("無法準備列印：\(error.localizedDescription)")
+    }
+
+    func presentPrintOperation(_ operation: NSPrintOperation) {
+        operation.jobTitle = jobTitle
+        operation.showsPrintPanel = true
+        operation.showsProgressPanel = true
+        operation.run()
+    }
+
+    private func fail(_ message: String) {
+        timeout?.cancel(); timeout = nil
+        printView?.navigationDelegate = nil
+        printView?.stopLoading(); printView = nil
+        isBusy = false
+        let alert = NSAlert()
+        alert.messageText = "無法列印"
+        alert.informativeText = message
+        if let window = window { alert.beginSheetModal(for: window) }
+        else { alert.runModal() }
+    }
+}
 
 class WebDelegateHandler: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
@@ -68,15 +178,23 @@ class WebDelegateHandler: NSObject, WKNavigationDelegate, WKUIDelegate {
 class NativeAppBridge: NSObject, WKScriptMessageHandler {
     weak var window: NSWindow?
     weak var webView: WKWebView?
+    let documentPrinter = DocumentPrinter()
 
     init(window: NSWindow?, webView: WKWebView?) {
         self.window = window
         self.webView = webView
+        documentPrinter.window = window
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let body = message.body as? [String: Any],
+        guard message.frameInfo.isMainFrame,
+              let body = message.body as? [String: Any],
               let action = body["action"] as? String else { return }
+
+        if action == "printDocument" {
+            documentPrinter.printDocument(body)
+            return
+        }
 
         if action == "pickFolder" || action == "pickFile" {
             let isFolder = (action == "pickFolder")
@@ -205,6 +323,7 @@ class MainWindowController: NSWindowController, NSWindowDelegate {
 
         let bridge = NativeAppBridge(window: window, webView: nil)
         let userContent = WKUserContentController()
+        userContent.addUserScript(WKUserScript(source: "window.powerupNativePrinting = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         userContent.add(bridge, name: "nativeApp")
         config.userContentController = userContent
 
@@ -386,6 +505,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         windowController?.webView.reload()
     }
 
+    @objc func openPath() {
+        windowController?.webView.evaluateJavaScript("if (typeof openPathDialog === 'function') openPathDialog();", completionHandler: nil)
+    }
+
+    @objc func closeCurrentFile() {
+        windowController?.webView.evaluateJavaScript("if (typeof closeCurrentFile === 'function') closeCurrentFile();", completionHandler: nil)
+    }
+
+    @objc func printCurrentDocument() {
+        windowController?.webView.evaluateJavaScript("if (typeof printCurrentDocument === 'function') printCurrentDocument();", completionHandler: nil)
+    }
+
     func setupMainMenu() {
         let mainMenu = NSMenu()
 
@@ -403,6 +534,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         appMenu.addItem(withTitle: "結束 PowerUp Toolbox", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
         mainMenu.addItem(appMenuItem)
+
+        let fileMenuItem = NSMenuItem()
+        let fileMenu = NSMenu(title: "檔案")
+        let openItem = fileMenu.addItem(withTitle: "開啟路徑⋯", action: #selector(AppDelegate.openPath), keyEquivalent: "o")
+        openItem.target = self
+        let closeItem = fileMenu.addItem(withTitle: "關閉檔案並回到清單", action: #selector(AppDelegate.closeCurrentFile), keyEquivalent: "w")
+        closeItem.target = self
+        fileMenu.addItem(NSMenuItem.separator())
+        let printItem = fileMenu.addItem(withTitle: "列印⋯", action: #selector(AppDelegate.printCurrentDocument), keyEquivalent: "p")
+        printItem.target = self
+        fileMenuItem.submenu = fileMenu
+        mainMenu.addItem(fileMenuItem)
 
         // 2. Edit Menu
         let editMenuItem = NSMenuItem()
@@ -430,7 +573,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         windowMenu.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         windowMenu.addItem(withTitle: "縮放", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
         windowMenu.addItem(NSMenuItem.separator())
-        windowMenu.addItem(withTitle: "關閉視窗", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowMenu.addItem(withTitle: "關閉視窗", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "")
         windowMenuItem.submenu = windowMenu
         mainMenu.addItem(windowMenuItem)
 

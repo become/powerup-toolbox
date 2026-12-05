@@ -2267,6 +2267,8 @@
       <!-- 2.5 Code / Plaintext Top Controls -->
       <div id="codeTopControls" style="display:none; align-items:center; gap:6px; flex-shrink:0;">
         <span id="codeLangBadge" style="background:rgba(99,102,241,0.18); color:#a5b4fc; border:1px solid rgba(99,102,241,0.4); padding:2px 8px; border-radius:6px; font-weight:700; font-size:11px;">☕ Java</span>
+        <button class="btn" id="htmlPreviewBtn" style="display:none;" onclick="setHtmlPreview(!htmlPreviewActive)">🌐 網頁預覽</button>
+        <button class="btn" id="htmlBrowserBtn" style="display:none;" onclick="openHtmlInBrowser()" title="使用系統預設瀏覽器開啟磁碟上已儲存的 HTML 檔案">↗ 瀏覽器開啟</button>
         <div class="btn-group" id="codeEditModeGroup">
           <button class="btn active" id="codeViewOnlyBtn" onclick="setCodeEditMode(false)">📖 閱讀</button>
           <button class="btn" id="codeEditBtn" onclick="setCodeEditMode(true)">✏️ 編輯 <span class="kbd">⌘E</span></button>
@@ -2519,6 +2521,7 @@
           <span id="hudExtraBadge" style="margin-left:4px; color:#60a5fa; font-weight:600; flex-shrink:0;"></span>
           <span id="hudScratchBadge" style="display:none; margin-left:4px; flex-shrink:0;"></span>
         </div>
+        <button class="icon-btn" id="hudPrintBtn" onclick="printCurrentDocument()" style="display:none;flex-shrink:0;" title="列印文件（Excel／CSV 列印目前工作表全部資料；⌘P）">🖨️ 列印 <span class="kbd">⌘P</span></button>
         <div id="hudShortcuts" style="display:flex; gap:10px; align-items:center; flex-shrink:0;"></div>
       </div>
 
@@ -2608,6 +2611,7 @@
 
       <!-- 2.5 Code / Plaintext Reader & Editor Stage -->
       <div class="code-stage" id="codeStage">
+        <iframe id="htmlPreviewFrame" title="HTML 網頁預覽" sandbox="allow-scripts" referrerpolicy="no-referrer" style="display:none;width:100%;height:100%;border:0;background:white;"></iframe>
         <div class="code-editor-pane" id="codeEditorPane">
           <textarea id="codeTextarea" class="code-textarea" placeholder="在此編輯程式碼..." spellcheck="false" oninput="onCodeEditorInput()" onkeydown="handleCodeTextareaKeydown(event)"></textarea>
         </div>
@@ -3609,6 +3613,7 @@
 
   // Morph UI between Image, Markdown, Code, Word, JSON, XML, CSV, Excel, PowerPoint & PDF Modes automatically!
   function adaptUiForFileType(fileType) {
+    if (htmlPreviewActive) setHtmlPreview(false);
     currentFileType = fileType;
     updateHudDocEditActions(fileType);
     const isImg = fileType === "image";
@@ -7630,6 +7635,7 @@
     const show = (id, on, disp) => { const el = document.getElementById(id); if (el) el.style.display = on ? (disp || "flex") : "none"; };
     show("mdTopControls", !hideCtl && (t === "markdown" || t === "docx"));
     show("codeTopControls", !hideCtl && t === "code");
+    show("hudPrintBtn", canPrintCurrentDocument(), "inline-flex");
     show("jsonTopControls", !hideCtl && (t === "json" || t === "xml"));
     show("csvTopControls", !hideCtl && (t === "csv" || t === "xlsx"));
     show("pptxTopControls", !hideCtl && t === "pptx");
@@ -8865,6 +8871,39 @@
     return CODE_LANG_MAP[ext] || "plaintext";
   }
 
+  let htmlPreviewActive = false;
+
+  function isHtmlFile(path) {
+    return /\.(html?|xhtml)$/i.test(path || "");
+  }
+
+  function setHtmlPreview(enabled) {
+    enabled = Boolean(enabled && isHtmlFile(currentCodePath));
+    if (enabled) setCodeEditMode(false);
+    htmlPreviewActive = enabled;
+    const frame = document.getElementById("htmlPreviewFrame");
+    frame.style.display = enabled ? "block" : "none";
+    document.getElementById("codeScrollContainer").style.display = enabled ? "none" : "";
+    frame.srcdoc = enabled ? currentCodeRaw : "";
+    const button = document.getElementById("htmlPreviewBtn");
+    button.classList.toggle("active", enabled);
+    button.textContent = enabled ? "💻 原始碼" : "🌐 網頁預覽";
+  }
+
+  async function openHtmlInBrowser() {
+    if (!isHtmlFile(currentCodePath)) return;
+    try {
+      const response = await fetch("/api/open-html-browser", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: currentCodePath })
+      });
+      const data = await response.json();
+      showToast(data.ok ? (isCurrentDocDirty ? "🌐 已在預設瀏覽器開啟磁碟上的版本；未儲存修改可在網頁預覽查看" : "🌐 已在預設瀏覽器開啟") : "❌ " + (data.error || "無法開啟瀏覽器"));
+    } catch (error) {
+      showToast("❌ 無法開啟瀏覽器：" + error.message);
+    }
+  }
+
   async function loadAndRenderCode(path) {
     if (!path) return;
     const res = await fetch(`/api/code?path=${encodeURIComponent(path)}`);
@@ -8879,6 +8918,9 @@
     originalCodeRaw = data.content;
     currentCodeMtimeNs = data.mtime_ns;
     currentCodeLang = data.lang || detectCodeLangFromPath(data.path);
+    setHtmlPreview(false);
+    document.getElementById("htmlPreviewBtn").style.display = isHtmlFile(data.path) ? "inline-flex" : "none";
+    document.getElementById("htmlBrowserBtn").style.display = isHtmlFile(data.path) ? "inline-flex" : "none";
     setDocDirtyState(false);
     setCodeEditMode(false);
 
@@ -9057,6 +9099,7 @@
   }
 
   function setCodeEditMode(enabled) {
+    if (htmlPreviewActive) setHtmlPreview(false);
     codeEditMode = enabled;
     const viewBtn = document.getElementById("codeViewOnlyBtn");
     const editBtn = document.getElementById("codeEditBtn");
@@ -9406,7 +9449,142 @@
     await revealActiveFile();
   }
 
+  function canPrintCurrentDocument() {
+    if (!activeFileObj || viewMode === "grid" || openFailed) return false;
+    return ["markdown", "docx", "pdf", "image", "csv", "xlsx"].includes(currentFileType) ||
+      (currentFileType === "code" && isHtmlFile(activeFileObj.path));
+  }
+
+  function printablePage(title, content) {
+    return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
+      <style>
+      body{font:12pt -apple-system,BlinkMacSystemFont,"PingFang TC",sans-serif;color:#111;background:white;margin:0;line-height:1.5}
+      h1{font-size:20pt}h1,h2,h3{break-after:avoid}img,svg{max-width:100%;height:auto}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+      table{border-collapse:collapse;width:100%;font-size:10pt;table-layout:auto}th,td{border:1px solid #aaa;padding:5px;overflow-wrap:anywhere}
+      thead{display:table-header-group}tr{break-inside:avoid}a{color:inherit}button{display:none}
+      </style></head><body><h1>${escapeHtml(title)}</h1>${content}</body></html>`;
+  }
+
+  async function inlinePrintImages(html) {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    await Promise.all(Array.from(doc.images, async image => {
+      const url = new URL(image.getAttribute("src") || "", location.href);
+      if (url.origin !== location.origin || !url.pathname.startsWith("/api/")) return;
+      const response = await fetch(url.href);
+      if (!response.ok) throw new Error("無法載入文件中的圖片");
+      image.src = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        response.blob().then(blob => reader.readAsDataURL(blob), reject);
+      });
+    }));
+    return "<!doctype html>" + doc.documentElement.outerHTML;
+  }
+
+  let preparingPrint = false;
+  async function printCurrentDocument() {
+    if (!canPrintCurrentDocument()) return showToast("目前檔案不支援列印，請先開啟文件或圖片");
+    const bridge = window.webkit?.messageHandlers?.nativeApp;
+    if (!bridge || window.powerupNativePrinting !== true) return showToast("請儲存修改並重新啟動新版 macOS App，以使用列印功能");
+    if (preparingPrint) return;
+    preparingPrint = true;
+    const item = { ...activeFileObj }, type = currentFileType;
+    try {
+      let request = { action: "printDocument", title: item.name };
+      if (type === "pdf" || type === "image") {
+        if (type === "pdf" && currentPdfPath !== item.path) throw new Error("文件尚未載入完成");
+        request = { ...request, kind: type, path: item.path };
+      } else if (type === "code") {
+        if (currentCodePath !== item.path) throw new Error("文件尚未載入完成");
+        request.html = await inlinePrintImages(currentCodeRaw);
+      } else if (type === "csv" || type === "xlsx") {
+        if (currentCsvPath !== item.path) throw new Error("工作表尚未載入完成");
+        const sheet = type === "xlsx" ? currentXlsxSheets[currentXlsxSheetIdx]?.name : "";
+        const title = item.name + (sheet ? " — " + sheet : "");
+        const headers = currentCsvHeaders.map(value => `<th>${escapeHtml(String(value ?? ""))}</th>`).join("");
+        const rows = currentCsvRows.map(row => `<tr>${currentCsvHeaders.map((_, i) => `<td>${escapeHtml(String(row[i] ?? ""))}</td>`).join("")}</tr>`).join("");
+        request.html = printablePage(title, `<table><thead><tr>${headers}</tr></thead><tbody>${rows}</tbody></table>`);
+      } else {
+        if (currentMdPath !== item.path) throw new Error("文件尚未載入完成");
+        const content = document.getElementById("mdRendered").innerHTML;
+        request.html = await inlinePrintImages(printablePage(item.name, content));
+      }
+      bridge.postMessage(request);
+      showToast("🖨️ 正在準備系統列印對話框…");
+    } catch (error) {
+      showToast("❌ 無法列印：" + (error.message || "無法載入內容"));
+    } finally {
+      preparingPrint = false;
+    }
+  }
+
+  function closeCurrentFile() {
+    if (htmlPreviewActive) setHtmlPreview(false);
+    const dialog = document.getElementById("openPathDialog");
+    if (dialog) dialog.close();
+    closeInDocSearch();
+    // Keep unsaved edits in memory when returning to the file list.
+    setViewMode("grid");
+  }
+
+  function openPathDialog() {
+    let dialog = document.getElementById("openPathDialog");
+    if (!dialog) {
+      dialog = document.createElement("dialog");
+      dialog.id = "openPathDialog";
+      dialog.style.cssText = "width:min(600px,85vw);padding:24px;border:1px solid #64748b;border-radius:16px;background:#172033;color:#fff;";
+      dialog.innerHTML = `<form method="dialog">
+        <label for="openPathInput" style="display:block;font-size:18px;font-weight:700;margin-bottom:14px;">開啟檔案或資料夾</label>
+        <input id="openPathInput" type="text" autocomplete="off" spellcheck="false" placeholder="貼上完整路徑，例如 /Users/become/Downloads/report.html" style="box-sizing:border-box;width:100%;padding:10px;font-size:14px;" />
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px;">
+          <button type="button" class="btn" id="openPathCancel">取消</button>
+          <button type="submit" class="btn purple">開啟</button>
+        </div>
+      </form>`;
+      document.body.appendChild(dialog);
+      dialog.querySelector("#openPathCancel").onclick = () => dialog.close();
+      dialog.querySelector("form").onsubmit = async (event) => {
+        event.preventDefault();
+        const input = document.getElementById("openPathInput");
+        let path = input.value.trim();
+        if (!path) { input.focus(); return; }
+        if ((path.startsWith('"') && path.endsWith('"')) || (path.startsWith("'") && path.endsWith("'"))) {
+          path = path.slice(1, -1);
+        }
+        dialog.close();
+        try {
+          await loadDirectory(path, null, true);
+        } catch (error) {
+          showToast("❌ 無法開啟路徑：" + error.message);
+        }
+      };
+    }
+    if (!dialog.open) dialog.showModal();
+    const input = document.getElementById("openPathInput");
+    input.focus();
+    input.select();
+  }
+
   window.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
+      if (e.key.toLowerCase() === "p") {
+        e.preventDefault();
+        printCurrentDocument();
+        return;
+      }
+      if (e.key.toLowerCase() === "o") {
+        e.preventDefault();
+        openPathDialog();
+        return;
+      }
+      if (e.key.toLowerCase() === "w") {
+        e.preventDefault();
+        closeCurrentFile();
+        return;
+      }
+    }
+    if (document.getElementById("openPathDialog")?.open) return;
     if (tourActive) {
       if (e.key === "Escape") {
         e.preventDefault();

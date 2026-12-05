@@ -4,30 +4,40 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT_DIR"
 
-VERSION="2.9.1"
+VERSION="2.10.0"
+MIN_MACOS="14.0"
+SWIFT_TARGET="$(uname -m)-apple-macosx${MIN_MACOS}"
+SKIP_NOTARIZATION="${SKIP_NOTARIZATION:-0}"
+SYNC_WEBSITE="${SYNC_WEBSITE:-1}"
+if [ "$SKIP_NOTARIZATION" = "1" ] && [ "$SYNC_WEBSITE" = "1" ]; then
+  echo "錯誤：未公證候選版不可同步至官網。" >&2
+  exit 1
+fi
 APP_NAME="MacToolbox.app"
 DIST_DIR="$ROOT_DIR/dist"
 BUILD_TMP="$ROOT_DIR/.cache/pkg_build"
 
 # Keep Info.plist versions synchronized
 plutil -replace CFBundleShortVersionString -string "${VERSION}" "$ROOT_DIR/$APP_NAME/Contents/Info.plist" 2>/dev/null || true
-plutil -replace CFBundleVersion -string "2910" "$ROOT_DIR/$APP_NAME/Contents/Info.plist" 2>/dev/null || true
+plutil -replace CFBundleVersion -string "21000" "$ROOT_DIR/$APP_NAME/Contents/Info.plist" 2>/dev/null || true
+
+plutil -replace LSMinimumSystemVersion -string "$MIN_MACOS" "$ROOT_DIR/$APP_NAME/Contents/Info.plist"
 
 echo "🧪 [0/5] 語法檢查 (index.html 前端程式＋Python)..."
 # One SyntaxError in index.html's inline script disables the whole front end (v2.8.7 could not open files).
-# Install node (e.g. `brew install node`) so the front-end part runs; without it only a warning is printed.
-if ! python3 "$ROOT_DIR/tools/check_syntax.py"; then
+# Node is required for the front-end syntax gate before building a release.
+if ! python3 "$ROOT_DIR/tools/check_syntax.py" --require-node; then
   echo "❌ 語法檢查失敗，已中止打包。請修正上方錯誤後再建置。" >&2
   exit 1
 fi
 
 echo "🔨 [1/5] 編譯 macOS 原生二進位執行檔 (Vision Helper & App Launcher)..."
-swiftc -O "$ROOT_DIR/mac_vision_helper.swift" -o "$ROOT_DIR/mac_vision_helper"
+swiftc -O -target "$SWIFT_TARGET" "$ROOT_DIR/mac_vision_helper.swift" -o "$ROOT_DIR/mac_vision_helper"
 rm -rf "$ROOT_DIR/$APP_NAME/Contents/MacOS"
 mkdir -p "$ROOT_DIR/$APP_NAME/Contents/MacOS"
 mkdir -p "$ROOT_DIR/$APP_NAME/Contents/Resources"
-swiftc -O "$ROOT_DIR/app_launcher.swift" -o "$ROOT_DIR/$APP_NAME/Contents/MacOS/MacToolbox"
-swiftc -O "$ROOT_DIR/set_default_handlers.swift" -o "$ROOT_DIR/$APP_NAME/Contents/Resources/set_default_handlers"
+swiftc -O -target "$SWIFT_TARGET" "$ROOT_DIR/app_launcher.swift" -o "$ROOT_DIR/$APP_NAME/Contents/MacOS/MacToolbox"
+swiftc -O -target "$SWIFT_TARGET" "$ROOT_DIR/set_default_handlers.swift" -o "$ROOT_DIR/$APP_NAME/Contents/Resources/set_default_handlers"
 
 echo "🎨 [2/5] 設定高解析度 macOS 3D 科技工具箱圖示 (AppIcon.icns)..."
 rm -rf "$BUILD_TMP"
@@ -61,15 +71,19 @@ chmod +x "$ROOT_DIR/$APP_NAME/Contents/Resources/server.py"
 
 # Official Apple Developer ID Signing & Notarization
 SIGN_IDENTITY="Developer ID Application: FITs Inc. (2ZLWWY5NS3)"
-NOTARY_PROFILE="mactoolbox-notary"
+NOTARY_PROFILE="${NOTARY_PROFILE:-$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["apple_notarization"]["keychain_profile"])' "$ROOT_DIR/release-config.json")}"
 
-if security find-identity -p codesigning -v | grep -q "$SIGN_IDENTITY"; then
+if security find-identity -p codesigning -v | grep -Fq "$SIGN_IDENTITY"; then
     echo "🔏 [3.5/5] 使用官方 Apple Developer ID 簽名 ($SIGN_IDENTITY)..."
     codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$ROOT_DIR/$APP_NAME/Contents/Resources/mac_vision_helper"
     codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$ROOT_DIR/$APP_NAME/Contents/Resources/set_default_handlers"
     codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$ROOT_DIR/$APP_NAME/Contents/MacOS/MacToolbox"
     codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$ROOT_DIR/$APP_NAME"
 else
+    if [ "$SYNC_WEBSITE" = "1" ]; then
+        echo "錯誤：正式發佈需要 Apple Developer ID 簽章。" >&2
+        exit 1
+    fi
     echo "⚠️  未偵測到官方簽名憑證，使用 Ad-hoc 簽名..."
     codesign --force --deep --sign - "$ROOT_DIR/$APP_NAME" >/dev/null 2>&1 || true
 fi
@@ -155,19 +169,28 @@ hdiutil create \
 
 rm -rf "$BUILD_TMP"
 
-if security find-identity -p codesigning -v | grep -q "$SIGN_IDENTITY"; then
+if security find-identity -p codesigning -v | grep -Fq "$SIGN_IDENTITY"; then
     echo "🔏 簽署 DMG 映像檔 ($SIGN_IDENTITY)..."
-    codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG_OUT" >/dev/null 2>&1 || true
+    codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG_OUT"
+    codesign --verify --strict "$DMG_OUT"
 
-    echo "🍏 提交 Apple 雲端公證 (xcrun notarytool)..."
-    NOTARY_OUT=$(xcrun notarytool submit "$DMG_OUT" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1 || true)
-    echo "$NOTARY_OUT"
-    if echo "$NOTARY_OUT" | grep -q "status: Accepted"; then
-        echo "📎 釘選公證票據 (xcrun stapler staple)..."
-        xcrun stapler staple "$DMG_OUT" || true
-        echo "🎉 Apple 雲端公證與票據釘選完成！"
+    if [ "$SKIP_NOTARIZATION" != "1" ]; then
+        echo "🍏 提交 Apple 雲端公證 (xcrun notarytool)..."
+        NOTARY_OUT=$(xcrun notarytool submit "$DMG_OUT" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1) || {
+            echo "$NOTARY_OUT" >&2
+            exit 1
+        }
+        echo "$NOTARY_OUT"
+        if echo "$NOTARY_OUT" | grep -Fq "status: Accepted"; then
+            echo "📎 釘選公證票據 (xcrun stapler staple)..."
+            xcrun stapler staple "$DMG_OUT"
+            xcrun stapler validate "$DMG_OUT"
+        else
+            echo "錯誤：Apple 公證未通過，停止發佈。" >&2
+            exit 1
+        fi
     else
-        echo "⚠️  公證尚未完成，請檢查輸出。"
+        echo "⚠️  本次略過公證，產物僅為待公證候選版。"
     fi
 fi
 
@@ -194,7 +217,7 @@ cat << EOF > "$DIST_DIR/version.json"
   "version": "${VERSION}",
   "name": "PowerUp Toolbox",
   "release_date": "$(date +%Y-%m-%d)",
-  "min_macos": "12.0",
+  "min_macos": "${MIN_MACOS}",
   "latest_dmg": "MacToolbox-latest.dmg",
   "latest_pkg": "MacToolbox-latest.pkg",
   "dmg_url": "https://powerup.dancingarden.com/downloads/toolbox/MacToolbox-latest.dmg",
@@ -204,7 +227,7 @@ cat << EOF > "$DIST_DIR/version.json"
   "windows_zip_url": "https://powerup.dancingarden.com/downloads/toolbox/PowerUpToolbox-portable.zip",
   "macos": {
     "version": "${VERSION}",
-    "min_macos": "12.0",
+    "min_macos": "${MIN_MACOS}",
     "latest_dmg": "MacToolbox-latest.dmg",
     "latest_pkg": "MacToolbox-latest.pkg",
     "dmg_url": "https://powerup.dancingarden.com/downloads/toolbox/MacToolbox-latest.dmg",
@@ -218,19 +241,17 @@ cat << EOF > "$DIST_DIR/version.json"
     "size": ${WIN_SIZE}
   },
   "changelog": [
-    "📁 智慧單選檔案篩選列：精簡為「全部」與「對應檔案格式」單選切換，附帶下拉選單可選其他格式",
-    "🎯 檔案直開自動聚焦單一格式：開啟特定檔案時預設僅篩選同類型格式，免除雜檔干擾",
-    "⚡ 一鍵升級零快取與即時回調防凍結：全面保證第一時間抓取最新發布，安裝視窗中斷自動恢復",
-    "☁️ 雲端備份與遠端同步中心：對接 Google Photos、Google Drive、iCloud、OneDrive，一鍵備份相片與文件",
-    "💾 全格式檔案儲存狀態即時監控：未存檔即時警示 ●、快捷鍵 ⌘S 一鍵存檔、另存新檔 (Save As)",
-    "📂 開啟檔案所在目錄：跨平台一鍵呼叫 macOS Finder 與 Windows 檔案總管並精準定位標記檔案 (⌥⌘R)",
-    "🍎 macOS 官方 Apple Developer ID 簽名與雲端公證認證"
+    "🖨️ 文件列印：HTML、Markdown、Word、PDF、圖片及 CSV／Excel 工作表可透過 ⌘P 開啟系統列印對話框",
+    "🌐 HTML 網頁預覽：切換原始碼與網頁呈現，並支援使用預設瀏覽器開啟",
+    "📂 ⌘O 輸入完整路徑開啟檔案或資料夾，支援中文檔名",
+    "📋 ⌘W 回到檔案清單並保留未儲存的編輯內容",
+    "🍎 修正 macOS 最低系統版本設定，避免因編譯器預設值導致 App 無法啟動"
   ]
 }
 EOF
 
 POWERUP_PUBLIC_DOWNLOADS="/Users/become/Claude/Projects/powerup/public/downloads/toolbox"
-if [ -d "$POWERUP_PUBLIC_DOWNLOADS" ]; then
+if [ "$SYNC_WEBSITE" = "1" ] && [ -d "$POWERUP_PUBLIC_DOWNLOADS" ]; then
   echo "🌐 [7/7] 自動同步最新安裝檔與版本元數據至 PowerUp 官網目錄..."
   cp -f "$DIST_DIR/MacToolbox-${VERSION}.dmg" "$POWERUP_PUBLIC_DOWNLOADS/"
   cp -f "$DIST_DIR/MacToolbox-${VERSION}-Installer.pkg" "$POWERUP_PUBLIC_DOWNLOADS/"

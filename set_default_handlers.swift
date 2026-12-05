@@ -209,7 +209,29 @@ let args = CommandLine.arguments
 // Check and restore browser if it was ever hijacked by an older version
 _ = restoreDefaultBrowserIfNeeded()
 
-if args.count > 1 && args[1] == "--restore-browser" {
+if args.count > 1 && args[1] == "--check-browser" {
+    let httpHandler = LSCopyDefaultHandlerForURLScheme("http" as CFString)?.takeRetainedValue() as String? ?? ""
+    let httpsHandler = LSCopyDefaultHandlerForURLScheme("https" as CFString)?.takeRetainedValue() as String? ?? ""
+    let htmlHandler = LSCopyDefaultRoleHandlerForContentType("public.html" as CFString, .all)?.takeRetainedValue() as String? ?? ""
+    let xhtmlHandler = LSCopyDefaultRoleHandlerForContentType("public.xhtml" as CFString, .all)?.takeRetainedValue() as String? ?? ""
+    let output: [String: Any] = [
+        "ok": true,
+        "http": httpHandler,
+        "https": httpsHandler,
+        "public.html": htmlHandler,
+        "public.xhtml": xhtmlHandler,
+        "http_name": getAppDisplayName(bundleId: httpHandler),
+        "https_name": getAppDisplayName(bundleId: httpsHandler),
+        "html_name": getAppDisplayName(bundleId: htmlHandler),
+        "is_hijacked": (httpHandler == BUNDLE_ID || httpsHandler == BUNDLE_ID || htmlHandler == BUNDLE_ID || xhtmlHandler == BUNDLE_ID ||
+                        httpHandler.contains("mactoolbox") || httpsHandler.contains("mactoolbox") || htmlHandler.contains("mactoolbox") || xhtmlHandler.contains("mactoolbox"))
+    ]
+    if let data = try? JSONSerialization.data(withJSONObject: output, options: .prettyPrinted),
+       let str = String(data: data, encoding: .utf8) {
+        print(str)
+    }
+    exit(0)
+} else if args.count > 1 && args[1] == "--restore-browser" {
     _ = restoreDefaultBrowserIfNeeded(force: true)
     let browser = findRealBrowser()
     let output: [String: Any] = [

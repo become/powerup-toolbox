@@ -1,0 +1,2 @@
+16e1509bc9239e73a47e07ff1bb8c61a28a7856ccaf9bb697b522eadc257edff  dist/MacToolbox-2.10.0.dmg
+34e02231e574d74b08efc298d0ca977249cb1d92a3eeb2e033f581a615f3a03f  dist/MacToolbox-2.10.0-Installer.pkg

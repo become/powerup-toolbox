@@ -51,7 +51,7 @@ if IS_WIN_FROZEN:
     import win_support
 IS_APP_BUNDLE = (not IS_WINDOWS) and (".app/Contents/Resources" in TOOLBOX_DIR or not os.access(TOOLBOX_DIR, os.W_OK))
 
-APP_VERSION = "2.9.1"
+APP_VERSION = "2.10.0"
 DEFAULT_GITHUB_REPO = os.environ.get("POWERUP_GITHUB_REPO", "become/powerup-toolbox")
 DEFAULT_GITHUB_BRANCH = os.environ.get("POWERUP_GITHUB_BRANCH", "main")
 
@@ -4302,6 +4302,35 @@ class ToolboxHandler(BaseHTTPRequestHandler):
                 })
             except Exception as e:
                 self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if route == "/api/open-html-browser":
+            raw_path = body.get("path")
+            if not isinstance(raw_path, str) or not raw_path.strip():
+                self.send_json({"ok": False, "error": "未指定 HTML 檔案路徑"}, 400)
+                return
+            path = safe_fs_path(raw_path.strip())
+            if os.path.splitext(path)[1].lower() not in (".html", ".htm", ".xhtml"):
+                self.send_json({"ok": False, "error": "僅支援 HTML 檔案"}, 400)
+                return
+            if not os.path.isfile(path):
+                self.send_json({"ok": False, "error": "檔案不存在"}, 404)
+                return
+            try:
+                if sys.platform != "darwin":
+                    raise RuntimeError("此版本的預設瀏覽器開啟功能僅支援 macOS")
+                # Use the HTTPS handler, because HTML's file association may be this app.
+                result = _mac_run([DEFAULT_HANDLERS_BIN, "--check-browser"],
+                                  capture_output=True, text=True, timeout=10, check=True)
+                handlers = json.loads(result.stdout)
+                browser = handlers.get("https") or handlers.get("http")
+                if not isinstance(browser, str) or not browser or "mactoolbox" in browser.lower():
+                    raise RuntimeError("找不到系統預設瀏覽器，請先在系統設定中指定")
+                _mac_run(["/usr/bin/open", "-b", browser, path],
+                         capture_output=True, text=True, timeout=10, check=True)
+                self.send_json({"ok": True})
+            except Exception as error:
+                self.send_json({"ok": False, "error": str(error)}, 500)
             return
 
         if route == "/api/reveal-finder":

@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "apple_notarization": {
+    "issuer_id": "69a6de87-63b5-47e3-e053-5b8c7c11a4d1",
+    "key_id": "4CBUWY75CL",
+    "team_id": "2ZLWWY5NS3",
+    "keychain_profile": "mactoolbox-notary",
+    "private_key_path": "~/.private_keys/AuthKey_4CBUWY75CL.p8",
+    "verified_on": "2026-12-05"
+  }
+}
