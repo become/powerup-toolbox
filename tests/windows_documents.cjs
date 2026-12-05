@@ -34,7 +34,7 @@ async function until(check, label, timeout = 90000) {
       if (processHandle.exitCode !== null) throw Error(`App exited early: ${processHandle.exitCode}`);
       try { return (await fetch(`http://127.0.0.1:${debugPort}/json/version`)).ok; } catch { return false; }
     }, 'WebView2 debugging endpoint');
-    browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${debugPort}` });
+    browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${debugPort}`, defaultViewport: null });
     const page = await until(async () => (await browser.pages()).find(page => page.url().startsWith('http://127.0.0.1:')), 'application page');
     const clickAction = async selector => {
       const hit = await page.$eval(selector, node => {
@@ -66,6 +66,7 @@ async function until(check, label, timeout = 90000) {
     console.log('PASS: Windows sandboxed HTML preview renders scripts and returns to source');
 
     const opened = page.waitForResponse(response => response.url().endsWith('/api/open-html-browser'));
+    opened.catch(() => {}); // A click failure should not produce a second unhandled timeout during cleanup.
     await clickAction('#htmlBrowserBtn');
     assert.equal((await (await opened).json()).ok, true);
     const launch = await until(() => events(browserLog).find(event => event.event === 'browser'), 'default browser command');
@@ -75,7 +76,9 @@ async function until(check, label, timeout = 90000) {
     assert.doesNotMatch(path.basename(launch.command[0]), /PowerUpToolbox/i);
     console.log('PASS: HTML resolves system HTTPS browser and passes a single encoded file URI');
 
+    await page.evaluate(() => setCodeEditMode(true));
     await page.focus('#codeTextarea');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'codeTextarea');
     await page.keyboard.down('Control'); await page.keyboard.press('p'); await page.keyboard.up('Control');
     const ready = await until(() => {
       const log = events(printLog);

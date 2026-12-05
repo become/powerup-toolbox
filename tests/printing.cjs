@@ -80,7 +80,9 @@ const puppeteer = require('puppeteer-core');
     await page.keyboard.down('Meta'); await page.keyboard.press('p'); await page.keyboard.up('Meta');
     assert.equal(await page.evaluate(() => window.__printRequests.length), before);
     await payload('code', '/tmp/report.html', () => { currentCodePath = '/tmp/report.html'; currentCodeRaw = '<h1>Keyboard</h1>'; });
+    await page.evaluate(() => setCodeEditMode(true));
     await page.focus('#codeTextarea');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'codeTextarea');
     const count = await page.evaluate(() => window.__printRequests.length);
     await page.keyboard.down('Meta'); await page.keyboard.press('p'); await page.keyboard.up('Meta');
     await page.waitForFunction(n => window.__printRequests.length === n + 1, {}, count);
@@ -116,19 +118,23 @@ const puppeteer = require('puppeteer-core');
     assert.match(windowsRequests[0].html, /Windows document/);
     assert.equal(await page.evaluate(() => window.__printRequests.length), legacyCount);
     console.log('PASS: Windows printing uses its own authenticated API instead of the macOS bridge');
-    await page.setViewport({ width: 900, height: 700 });
     await page.evaluate(file => { setDocDirtyState(false); return loadDirectory(file, null, true); }, path.join(__dirname, 'samples', 'demo_page.html'));
     await page.waitForFunction(() => currentCodePath.endsWith('demo_page.html'));
-    for (const id of ['htmlPreviewBtn', 'htmlBrowserBtn']) {
-      assert.equal(await page.evaluate(id => {
-        const node = document.getElementById(id), rect = node.getBoundingClientRect();
-        const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
-        return hit === node || node.contains(hit);
-      }, id), true, id + ' should remain reachable at the minimum Windows window width');
+    for (const width of [900, 800]) {
+      await page.setViewport({ width, height: 700 });
+      for (const id of ['htmlPreviewBtn', 'htmlBrowserBtn']) {
+        assert.equal(await page.evaluate(id => {
+          const node = document.getElementById(id), rect = node.getBoundingClientRect();
+          const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+          return hit === node || node.contains(hit);
+        }, id), true, id + ' should remain reachable at ' + width + 'px');
+      }
+      await page.click('#htmlPreviewBtn');
+      assert.equal(await page.evaluate(() => htmlPreviewActive), true);
+      await page.click('#htmlPreviewBtn');
+      assert.equal(await page.evaluate(() => htmlPreviewActive), false);
     }
-    await page.click('#htmlPreviewBtn');
-    assert.equal(await page.evaluate(() => htmlPreviewActive), true);
-    console.log('PASS: HTML preview/browser actions remain clickable at 900px window width');
+    console.log('PASS: HTML preview/browser actions remain clickable at 900px and 800px widths');
   } finally {
     await browser.close();
   }
