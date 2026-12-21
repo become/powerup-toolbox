@@ -99,11 +99,19 @@
     .btn { padding: 4px 7px; font-size: 11.5px; }
     .btn-group .btn { padding: 4px 6px; }
     .topbar-right { gap: 4px; }
+    .topbar-right .btn span.label-text { display: none; }
   }
   @media (max-width: 1260px) {
     .btn { padding: 4px 6px; font-size: 11px; }
     .btn-group .btn { padding: 3px 5px; }
     .topbar-right .btn span.label-text { display: none; }
+  }
+  @media (max-width: 1100px) {
+    .brand > span:first-of-type, .brand > .app-version-badge, #labelFiles { display: none; }
+  }
+  @media (max-width: 900px) {
+    .topbar { height: auto; min-height: 52px; flex-wrap: wrap; padding-top: 6px; }
+    .topbar-center { order: 1; flex-basis: 100%; min-height: 36px; padding-bottom: 6px; }
   }
   .brand {
     font-weight: 800;
@@ -2222,6 +2230,8 @@
     box-shadow: 0 0 10px rgba(59, 130, 246, 0.8);
   }
 </style>
+<link rel="stylesheet" href="/assets/explorer-shell.css?v=1">
+<script src="/assets/explorer-shell.js?v=1"></script>
 </head>
 <body>
 
@@ -3300,6 +3310,7 @@
   // JSON View State
   let currentJsonPath = "";
   let currentJsonRaw = "";
+  let currentJsonTruncated = false;
   let originalJsonRaw = "";
   let isCurrentDocDirty = false;
   let currentJsonData = null;
@@ -3488,6 +3499,7 @@
   }
 
   async function initApp() {
+    setupExplorerLayout();
     const urlParams = new URLSearchParams(window.location.search);
     const allowUrlPath = (document.querySelector('meta[name="powerup-allow-url-path"]') || {}).content !== "0";
     const initialPath = allowUrlPath ? (urlParams.get("path") || "") : "";
@@ -3596,6 +3608,7 @@
         saveBtn.style.boxShadow = "none";
       }
     }
+    syncExplorerControls();
   }
 
   function updateHudDocEditActions(fileType) {
@@ -3898,6 +3911,7 @@
     const btn = document.getElementById("togglePathInputBtn");
     const show = wrap.style.display === "none";
     wrap.style.display = show ? "flex" : "none";
+    if (document.documentElement.classList.contains("explorer-shell")) document.getElementById("breadcrumbBar").style.display = show ? "none" : "";
     btn.classList.toggle("active", show);
     if (show) {
       const inp = document.getElementById("pathInput");
@@ -5256,10 +5270,11 @@
   /* =========================================================
      3. GORGEOUS JSON / JSONL / XML / PLIST VIEWER ENGINE
      ========================================================= */
-  async function loadAndRenderJson(path) {
+  async function loadAndRenderJson(path, full = false) {
     if (!path) return;
-    const res = await fetch(`/api/json?path=${encodeURIComponent(path)}`);
+    const res = await fetch(`/api/json?path=${encodeURIComponent(path)}${full ? "&full=1" : ""}`);
     const data = await res.json();
+    if (full && (currentFileType !== "json" || currentJsonPath !== path)) return;
     if (!data.ok) {
       if (!(data.encrypted && activeOpenIsAuto)) showToast("❌ " + (data.error || "無法開啟 JSON"));
       showOpenFailure(data.error || "無法開啟 JSON", path, data.encrypted, data.can_unlock);
@@ -5268,6 +5283,7 @@
     currentJsonPath = data.path;
     currentJsonRaw = data.content;
     originalJsonRaw = data.content;
+    setJsonSourceState(data.truncated);
     setDocDirtyState(false);
     document.getElementById("jsonTextarea").value = currentJsonRaw;
 
@@ -5285,6 +5301,7 @@
     }
     currentJsonPath = data.path;
     currentJsonRaw = data.content || "";
+    setJsonSourceState(false);
     originalJsonRaw = currentJsonRaw;
     setDocDirtyState(false);
     document.getElementById("jsonTextarea").value = currentJsonRaw;
@@ -6044,6 +6061,7 @@
   }
 
   function onJsonEditorInput() {
+    if (currentJsonTruncated) { document.getElementById("jsonTextarea").value = currentJsonRaw; return showToast("請先載入完整 JSON 再編輯"); }
     currentJsonRaw = document.getElementById("jsonTextarea").value;
     updateJsonGutter();
     setDocDirtyState(currentJsonRaw !== originalJsonRaw);
@@ -6079,6 +6097,7 @@
   }
 
   function formatJsonEditor(indent) {
+    if (currentJsonTruncated) return showToast("請先載入完整 JSON 再編輯");
     if (currentFileType === "xml") {
       const formatted = formatXmlString(document.getElementById("jsonTextarea").value, indent);
       document.getElementById("jsonTextarea").value = formatted;
@@ -6152,6 +6171,7 @@
   }
 
   function repairJsonEditor() {
+    if (currentJsonTruncated) return showToast("請先載入完整 JSON 再編輯");
     const ta = document.getElementById("jsonTextarea");
     const raw = ta.value;
     try {
@@ -6168,6 +6188,7 @@
   }
 
   function sortKeysJsonEditor() {
+    if (currentJsonTruncated) return showToast("請先載入完整 JSON 再編輯");
     const ta = document.getElementById("jsonTextarea");
     try {
       const parsed = JSON.parse(ta.value);
@@ -6207,6 +6228,7 @@
       const formatted = JSON.stringify(parsed, null, 2);
       adaptUiForFileType("json");
       currentJsonPath = "";
+      setJsonSourceState(false);
       currentJsonRaw = formatted;
       document.getElementById("hudFilename").textContent = "📋 貼上整理 (JSON)";
       document.getElementById("jsonTextarea").value = formatted;
@@ -6275,11 +6297,11 @@
   }
 
   function copyFullJsonRaw() {
-    navigator.clipboard?.writeText(currentJsonRaw);
-    showToast(currentFileType === "xml" ? "📋 已複製完整 XML 到剪貼簿！" : "📋 已複製完整 JSON 到剪貼簿！");
+    return copyFullDocumentContent();
   }
 
   async function pasteJsonFromClipboard() {
+    if (currentJsonTruncated) return showToast("請先載入完整 JSON 再編輯");
     try {
       const text = await navigator.clipboard.readText();
       if (!text || !text.trim()) return showToast("⚠️ 剪貼簿中沒有文字");
@@ -6297,6 +6319,7 @@
   }
 
   async function saveJsonFile() {
+    if (currentJsonTruncated) return showToast("節錄預覽不能覆寫原檔，請先載入完整 JSON");
     if (!currentJsonPath) return showToast("⚠️ 此為剪貼簿暫存內容，尚未關聯實體檔案");
     const endpoint = currentFileType === "xml" ? "/api/xml" : "/api/json";
     const res = await fetch(endpoint, {
@@ -7631,6 +7654,7 @@
   }
   // Top bar / HUD: in the thumbnail wall hide the previous file's controls and labels; restore on leaving.
   function syncTopBar() {
+    syncExplorerControls();
     const g = viewMode === "grid", t = currentFileType, hideCtl = g || openFailed;
     const show = (id, on, disp) => { const el = document.getElementById(id); if (el) el.style.display = on ? (disp || "flex") : "none"; };
     show("mdTopControls", !hideCtl && (t === "markdown" || t === "docx"));
@@ -8791,8 +8815,13 @@
       await navigator.clipboard.write([new ClipboardItem({ "text/html": htmlBlob, "text/plain": textBlob })]);
       showToast("📋 已複製排版後的富文本！可直接貼進 Word / Notion / 信件");
     } catch (e) {
-      navigator.clipboard?.writeText(el.innerText);
-      showToast("📋 已複製純文字內容");
+      try {
+        await writeCompleteClipboard(el.innerText);
+        showToast("📋 已複製純文字內容");
+      } catch (error) {
+        if (typeof error.copyText === "string") showFullCopyFallback(error.copyText);
+        showToast("自動複製被拒絕，請在完整內容視窗按複製快捷鍵");
+      }
     }
   }
 
@@ -9442,6 +9471,8 @@
 
   function toggleRightSidebar() {
     document.getElementById("rightSidebar").classList.toggle("collapsed");
+    try { localStorage.setItem("powerup_inspector_open_v1", document.getElementById("rightSidebar").classList.contains("collapsed") ? "0" : "1"); } catch (_) {}
+    syncExplorerControls();
     setTimeout(updateImageFitSizing, 180);
   }
 
@@ -9486,7 +9517,8 @@
   async function printCurrentDocument() {
     if (!canPrintCurrentDocument()) return showToast("目前檔案不支援列印，請先開啟文件或圖片");
     const bridge = window.webkit?.messageHandlers?.nativeApp;
-    if (!bridge || window.powerupNativePrinting !== true) return showToast("請儲存修改並重新啟動新版 macOS App，以使用列印功能");
+    const windowsPrinting = window.powerupWindowsPrinting === true;
+    if (!windowsPrinting && (!bridge || window.powerupNativePrinting !== true)) return showToast("請儲存修改並重新啟動新版桌面 App，以使用列印功能");
     if (preparingPrint) return;
     preparingPrint = true;
     const item = { ...activeFileObj }, type = currentFileType;
@@ -9510,7 +9542,15 @@
         const content = document.getElementById("mdRendered").innerHTML;
         request.html = await inlinePrintImages(printablePage(item.name, content));
       }
-      bridge.postMessage(request);
+      if (windowsPrinting) {
+        const response = await fetch("/api/print-document", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request)
+        });
+        const result = await response.json();
+        if (!result.ok) throw new Error(result.error || "無法準備列印");
+      } else {
+        bridge.postMessage(request);
+      }
       showToast("🖨️ 正在準備系統列印對話框…");
     } catch (error) {
       showToast("❌ 無法列印：" + (error.message || "無法載入內容"));
@@ -9838,8 +9878,9 @@
         return;
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c") {
+        if (window.getSelection()?.toString()) return;
         e.preventDefault();
-        copySelectedJsonValue();
+        copyFullDocumentContent();
         return;
       }
       if (e.key === "ArrowRight") { e.preventDefault(); navSelect(currentIndex + 1); return; }
@@ -10329,6 +10370,7 @@
   }
 
   async function triggerSaveAs() {
+    if (currentFileType === "json" && currentJsonTruncated) return showToast("請先載入完整 JSON，避免另存節錄內容");
     let currentPath = "";
     let defaultName = "document.txt";
     let content = "";
@@ -10926,9 +10968,9 @@
     if (labelScratchEl) labelScratchEl.textContent = d.labelScratch;
 
     const modeSingleEl = document.getElementById("modeSingleBtn");
-    if (modeSingleEl) modeSingleEl.innerHTML = d.modeSingle;
+    if (modeSingleEl) modeSingleEl.innerHTML = document.documentElement.classList.contains("explorer-shell") ? (lang === "en" ? "Preview" : "預覽") : d.modeSingle;
     const modeGridEl = document.getElementById("modeGridBtn");
-    if (modeGridEl) modeGridEl.innerHTML = d.modeGrid;
+    if (modeGridEl) modeGridEl.innerHTML = document.documentElement.classList.contains("explorer-shell") ? (lang === "en" ? "Browse" : "瀏覽") : d.modeGrid;
     updateThumbUi();
     const modeCompareEl = document.getElementById("modeCompareBtn");
     if (modeCompareEl) modeCompareEl.innerHTML = d.modeCompare;

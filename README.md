@@ -23,8 +23,10 @@ run_windows.bat
 ## 🍎 macOS 快速安裝與啟動
 
 ### 方式一：下載現成安裝包
-- [下載最新 MacToolbox-latest.dmg](https://raw.githubusercontent.com/become/powerup-toolbox/main/dist/MacToolbox-latest.dmg)
-- [下載最新 MacToolbox-latest.pkg](https://raw.githubusercontent.com/become/powerup-toolbox/main/dist/MacToolbox-latest.pkg)
+- [下載最新 MacToolbox-latest.dmg](https://powerup.dancingarden.com/downloads/toolbox/MacToolbox-latest.dmg)
+- [下載最新 MacToolbox-latest.pkg](https://powerup.dancingarden.com/downloads/toolbox/MacToolbox-latest.pkg)
+
+目前 macOS 正式版為 **v2.11.0**：重新整理檔案管理介面，Markdown／JSON 可完整複製原始內容（包含未儲存修改，快捷鍵 `⌘⇧C`）；大型 JSON 提供全文載入與節錄防誤存。
 
 ### 方式二：從原始碼啟動
 ```bash

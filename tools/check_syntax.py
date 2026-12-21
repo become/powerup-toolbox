@@ -61,6 +61,12 @@ def check_js(require_node):
                 pass
     if ok:
         print("index.html: %d inline script(s) OK" % len(blocks))
+    result = subprocess.run([node, "--check", os.path.join(ROOT, "assets", "explorer-shell.js")], capture_output=True, text=True)
+    if result.returncode:
+        print("ERROR: explorer-shell.js: " + result.stderr)
+        ok = False
+    else:
+        print("explorer-shell.js: OK")
     return ok
 
 

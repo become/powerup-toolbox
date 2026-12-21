@@ -10,7 +10,7 @@
 		</data>
 		<key>Resources/README.md</key>
 		<data>
-		+JYO6OK13pzKczafkOmzb2g9gOQ=
+		ah4h95mgcP26jNGU8a2xZtG8my8=
 		</data>
 		<key>Resources/assets/AppIcon.icns</key>
 		<data>
@@ -31,6 +31,14 @@
 		<key>Resources/assets/brand_logo_extracted.png</key>
 		<data>
 		YlccMerRkE8gqg4DjxPFoLiebn0=
+		</data>
+		<key>Resources/assets/explorer-shell.css</key>
+		<data>
+		jZWNGZwxb7HX6shelqwATAVdnss=
+		</data>
+		<key>Resources/assets/explorer-shell.js</key>
+		<data>
+		mfCjq/SHAG2zk+IsNW/gSm7S9TQ=
 		</data>
 		<key>Resources/assets/favicon.ico</key>
 		<data>
@@ -70,7 +78,7 @@
 		</data>
 		<key>Resources/index.html</key>
 		<data>
-		TvYwFcE7hyVEW6A49+dqgW2JWqQ=
+		CmQc3J130DEo6mglKVC/Cx7/qCg=
 		</data>
 		<key>Resources/local_albums.py</key>
 		<data>
@@ -78,7 +86,7 @@
 		</data>
 		<key>Resources/mac_vision_helper</key>
 		<data>
-		7Uyrxidi5QFxysBeKVwOCKdHzl0=
+		WGX+ZiGrua2/OPW70x3374RpNCk=
 		</data>
 		<key>Resources/sample_demo.csv</key>
 		<data>
@@ -102,11 +110,11 @@
 		</data>
 		<key>Resources/server.py</key>
 		<data>
-		6lToQBskFHJbqC9fa+XV/0mR4nI=
+		uGvJXR+dapeOq4e9oewZmJ0COSg=
 		</data>
 		<key>Resources/set_default_handlers</key>
 		<data>
-		EuolRkCZ0EIey/lgrVKbKCr/ECQ=
+		0QvERy3lcaExpC4gGSSyhYObxsE=
 		</data>
 		<key>Resources/winpath.py</key>
 		<data>
@@ -170,7 +178,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			KX2alKEKYaKBcrNBlTgmFslYQNb7H++T78EMkrXPIb8=
+			Si7S/Z85OiqPuIY12xVjEb5idjVXDu1x/D4fWI3R/fw=
 			</data>
 		</dict>
 		<key>Resources/assets/AppIcon.icns</key>
@@ -206,6 +214,20 @@
 			<key>hash2</key>
 			<data>
 			y+YHQ+NZ20Dh/13TadwPf8UtT9ILWrmQDTCfj1NljeY=
+			</data>
+		</dict>
+		<key>Resources/assets/explorer-shell.css</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			+dfx7biNq0gfO8Rl9dBUuuY8AR30NnoMnbRbiZd8AIA=
+			</data>
+		</dict>
+		<key>Resources/assets/explorer-shell.js</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			TGpmeyWCAQ7ZW9pQgdNNVhAZnT0U15+nJEefVvTuHAM=
 			</data>
 		</dict>
 		<key>Resources/assets/favicon.ico</key>
@@ -275,7 +297,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			Vm4UJM3AyUC40+FmFZmW7sIU8iXSnjTCq6cEKs373F0=
+			xqPjrlOn3I6rBM/MdUt+kWmnz0JqEbSSrzyBpt9Blzk=
 			</data>
 		</dict>
 		<key>Resources/local_albums.py</key>
@@ -289,7 +311,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			Fdj3Za6S+gRqL9J8TNVHs/u5QXBARJOXwWbeMNCL1uw=
+			2nN/croAQoBciYAcIuoPpeV0KkJfJxT6aS3F+6AxSGw=
 			</data>
 		</dict>
 		<key>Resources/sample_demo.csv</key>
@@ -331,14 +353,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			oz+6e5gCdGt+lI6kTh0XiF7EJI1keKVCooQ9oGlZtuQ=
+			O9Jefw4SccNiRO3hchuBMRO+zhMmcEKrec6YA5Jx4/g=
 			</data>
 		</dict>
 		<key>Resources/set_default_handlers</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			IQNBKO61zKbA0pkSUy4ldIodvRjxKqbM9+Ie73dCK4E=
+			YyM9hCMMUqt6l5yyeyvLFb3ysYVJagbyQDRyyc9ApAU=
 			</data>
 		</dict>
 		<key>Resources/winpath.py</key>

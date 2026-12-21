@@ -52,7 +52,7 @@ if IS_WIN_FROZEN:
     import win_support
 IS_APP_BUNDLE = (not IS_WINDOWS) and (".app/Contents/Resources" in TOOLBOX_DIR or not os.access(TOOLBOX_DIR, os.W_OK))
 
-APP_VERSION = "2.10.0"
+APP_VERSION = "2.11.0"
 DEFAULT_GITHUB_REPO = os.environ.get("POWERUP_GITHUB_REPO", "become/powerup-toolbox")
 DEFAULT_GITHUB_BRANCH = os.environ.get("POWERUP_GITHUB_BRANCH", "main")
 
@@ -3275,11 +3275,14 @@ class ToolboxHandler(BaseHTTPRequestHandler):
                 st = os.stat(target)
                 ext = os.path.splitext(target)[1].lower()
                 is_jsonl = ext in (".jsonl", ".ndjson")
-                # Limit reading up to 15MB so huge files don't freeze browser
-                max_bytes = 15 * 1024 * 1024
-                truncated = st.st_size > max_bytes
+                # Bound automatic previews; an explicit full-content request is used for copy/edit.
+                max_chars = 15 * 1024 * 1024
+                read_full = qs.get("full", ["0"])[0] == "1"
                 with open(target, "r", encoding="utf-8", errors="replace") as f:
-                    content = f.read(max_bytes)
+                    content = f.read() if read_full else f.read(max_chars + 1)
+                truncated = not read_full and len(content) > max_chars
+                if truncated:
+                    content = content[:max_chars]
 
                 self.send_json({
                     "ok": True,

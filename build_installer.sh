@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT_DIR"
 
-VERSION="2.10.0"
+VERSION="2.11.0"
 MIN_MACOS="14.0"
 SWIFT_TARGET="$(uname -m)-apple-macosx${MIN_MACOS}"
 SKIP_NOTARIZATION="${SKIP_NOTARIZATION:-0}"
@@ -19,7 +19,7 @@ BUILD_TMP="$ROOT_DIR/.cache/pkg_build"
 
 # Keep Info.plist versions synchronized
 plutil -replace CFBundleShortVersionString -string "${VERSION}" "$ROOT_DIR/$APP_NAME/Contents/Info.plist" 2>/dev/null || true
-plutil -replace CFBundleVersion -string "21000" "$ROOT_DIR/$APP_NAME/Contents/Info.plist" 2>/dev/null || true
+plutil -replace CFBundleVersion -string "21100" "$ROOT_DIR/$APP_NAME/Contents/Info.plist" 2>/dev/null || true
 
 plutil -replace LSMinimumSystemVersion -string "$MIN_MACOS" "$ROOT_DIR/$APP_NAME/Contents/Info.plist"
 
@@ -241,11 +241,11 @@ cat << EOF > "$DIST_DIR/version.json"
     "size": ${WIN_SIZE}
   },
   "changelog": [
-    "🖨️ 文件列印：HTML、Markdown、Word、PDF、圖片及 CSV／Excel 工作表可透過 ⌘P 開啟系統列印對話框",
-    "🌐 HTML 網頁預覽：切換原始碼與網頁呈現，並支援使用預設瀏覽器開啟",
-    "📂 ⌘O 輸入完整路徑開啟檔案或資料夾，支援中文檔名",
-    "📋 ⌘W 回到檔案清單並保留未儲存的編輯內容",
-    "🍎 修正 macOS 最低系統版本設定，避免因編譯器預設值導致 App 無法啟動"
+    "📋 Markdown／JSON 完整複製原始內容，包含未儲存修改；支援 ⌘⇧C，保留部分文字選取複製",
+    "🗂️ 檔案管理介面重整：固定路徑列與主要文件動作，進階功能分類收進選單",
+    "📐 窄視窗操作改善，右側詳細資料預設收起，位置書籤可捲動以保留檔案清單空間",
+    "🧩 大型 JSON 可完整複製及明確載入全文；節錄預覽禁止覆寫原檔",
+    "🖨️ 保留文件列印、HTML 網頁預覽、預設瀏覽器開啟與 ⌘O／⌘W 快捷操作"
   ]
 }
 EOF
